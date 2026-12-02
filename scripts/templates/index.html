@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>本地数据脱敏工具</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --border: #e3e6ea;
+    --text: #2b3137; --muted: #7a828b; --accent: #2f6fed; --accent-soft: #eaf1ff;
+    --ok: #2fa36b; --warn: #d9822b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+  }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 32px 20px 60px; }
+  header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+  h1 { font-size: 22px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 20px; margin-top: 16px;
+  }
+  /* 上传区 */
+  .drop {
+    border: 2px dashed #c3cad3; border-radius: 10px; padding: 38px 20px;
+    text-align: center; color: var(--muted); cursor: pointer; transition: all .15s;
+  }
+  .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .drop strong { display: block; font-size: 16px; margin-bottom: 6px; color: var(--text); }
+  .drop input { display: none; }
+  /* 信息条 */
+  .fileinfo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .fileinfo .fname { font-weight: 600; }
+  .tag {
+    font-size: 12px; background: var(--accent-soft); color: var(--accent);
+    border-radius: 4px; padding: 2px 8px;
+  }
+  .notice { font-size: 12px; color: var(--muted); margin-top: 10px; line-height: 1.6; }
+  /* 列表格 */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+  th, td { border-bottom: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: middle; }
+  th { color: var(--muted); font-weight: 600; background: #fafbfc; white-space: nowrap; }
+  tr:hover td { background: #f8faff; }
+  td.col-name { font-weight: 600; max-width: 220px; word-break: break-all; }
+  td.samples { color: var(--muted); max-width: 300px; word-break: break-all; }
+  .sheet-badge {
+    font-size: 11px; background: #eef1f5; color: #556; border-radius: 3px;
+    padding: 1px 6px; margin-right: 6px;
+  }
+  select, button { font-family: inherit; font-size: 13px; }
+  select {
+    border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px;
+    background: #fff; color: var(--text);
+  }
+  .rule-auto { color: var(--muted); }
+  input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+  .toolbar { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; flex-wrap: wrap; gap: 10px; }
+  .toolbar .left { color: var(--muted); font-size: 13px; }
+  .btn {
+    background: var(--accent); color: #fff; border: none; border-radius: 8px;
+    padding: 10px 26px; font-size: 14px; cursor: pointer;
+  }
+  .btn:hover { background: #2358c8; }
+  .btn:disabled { background: #a9b8d8; cursor: not-allowed; }
+  .btn-ghost {
+    background: #fff; color: var(--accent); border: 1px solid var(--accent);
+    border-radius: 8px; padding: 8px 18px; font-size: 13px; cursor: pointer;
+  }
+  /* 结果区 */
+  .result { display: none; }
+  .result.show { display: block; }
+  .result .main { font-size: 15px; font-weight: 600; color: var(--ok); margin-bottom: 8px; }
+  .hint { background: #fff8ec; border: 1px solid #f0dfc0; border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #8a6d3b; line-height: 1.7; margin-top: 14px; }
+  /* 密码类高危列警告条 */
+  .secret-alert {
+    background: #fdecec; border: 1.5px solid #e5533d; border-radius: 8px;
+    padding: 12px 14px; margin-top: 12px; font-size: 13px; color: #b03020; line-height: 1.7;
+  }
+  .secret-alert strong { color: #b03020; }
+  .secret-alert .cols { font-weight: 600; }
+  .btn-secret {
+    background: #e5533d; color: #fff; border: none; border-radius: 6px;
+    padding: 6px 16px; font-size: 13px; cursor: pointer; margin-top: 8px;
+  }
+  .btn-secret:hover { background: #c43f2c; }
+  .error { color: #c0392b; font-size: 13px; margin-top: 12px; display: none; }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid #fff; border-top-color: rgba(255,255,255,.4); border-radius: 50%; animation: spin .7s linear infinite; vertical-align: -2px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .steps { display: flex; gap: 8px; margin: 14px 0 2px; font-size: 12px; color: var(--muted); }
+  .steps span.on { color: var(--accent); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>本地数据脱敏工具</h1>
+    <span class="sub">全程本机处理 · 不联网 · 不经过大模型</span>
+  </header>
+
+  <div class="steps">
+    <span id="st1" class="on">① 上传表格</span>
+    <span id="st2">② 勾选要脱敏的列</span>
+    <span id="st3">③ 生成并下载</span>
+  </div>
+
+  <!-- 第 1 步：上传 -->
+  <div class="card">
+    <div class="drop" id="drop">
+      <strong>点击选择或拖入文件</strong>
+      支持 .xlsx / .xls / .csv，文件只在本机内存中处理
+      <input type="file" id="file" accept=".xlsx,.xls,.csv">
+    </div>
+    <div id="fileInfo" class="fileinfo" style="display:none; margin-top: 12px;"></div>
+  </div>
+
+  <!-- 第 2 步：选列 -->
+  <div class="card" id="colsCard" style="display:none;">
+    <div class="secret-alert" id="secretAlert" style="display:none;">
+      <strong>⚠️ 检测到疑似密码 / 账号密码列：</strong><span class="cols" id="secretList"></span><br>
+      这些列默认不会处理。密码类内容建议直接加密（替换成 xxx，不可还原）。<br>
+      <button class="btn-secret" id="secretBtn">⚠ 一键勾选这些列并加密</button>
+    </div>
+    <div class="secret-alert" id="sheetAlert" style="display:none;">
+      <strong>⚠️ 检测到名称敏感的工作表（可能存放账号密码）：</strong><span class="cols" id="sheetList"></span><br>
+      已默认勾选加密。生成时会把整张表的所有非空内容替换成 xxx（不可还原）。如果不想加密，取消下面的勾选即可。<br>
+      <label style="cursor:pointer; font-weight:600;"><input type="checkbox" id="wholeSheetCheck" checked style="vertical-align:-2px; width:16px; height:16px;"> 加密上述敏感工作表（默认已勾选）</label>
+    </div>
+    <div style="font-weight:600; margin-bottom: 4px;">选择要脱敏的列（默认全部不动，勾选的列才处理）</div>
+    <div class="notice">列名不会改动，只替换列里的内容。没勾选的列内容原样保留。识别类型说明见下方；不确定的类型可以先选「按列名自动」预览规则。</div>
+    <table id="colsTable">
+      <thead>
+        <tr><th style="width:46px;">脱敏</th><th>列名</th><th>内容示例</th><th>处理规则</th></tr>
+      </thead>
+      <tbody id="colsBody"></tbody>
+    </table>
+    <div class="toolbar">
+      <div class="left"><label><input type="checkbox" id="checkAll" style="vertical-align:-3px;"> 全选</label></div>
+      <button class="btn" id="goBtn">开始脱敏并生成文件</button>
+    </div>
+    <div class="error" id="err"></div>
+  </div>
+
+  <!-- 第 3 步：结果 -->
+  <div class="card result" id="resultCard">
+    <div class="main" id="resultMsg">✅ 脱敏完成</div>
+    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+      <a class="btn" id="downloadBtn" style="text-decoration:none;" href="#">下载脱敏后的文件</a>
+      <button class="btn-ghost" id="againBtn">再处理一个文件</button>
+    </div>
+    <div class="hint">
+      提示：脱敏后的文件列名与原表完全一致，未勾选的列内容保持原样。建议下载后抽查几行，确认金额、公司名等已按预期替换，再对外发送。
+    </div>
+  </div>
+</div>
+
+<script>
+const TYPE_LABEL = {
+  secret: "密码/密钥", date: "日期", money: "金额", company: "公司名", phone: "手机号", person: "姓名",
+  idcard: "证件号", email: "邮箱", bank: "卡号", address: "地址", other: "其他"
+};
+// 每种类型默认的处理规则
+const DEFAULT_RULE = {
+  secret: "xxx", money: "prob", company: "company", phone: "phone", person: "person",
+  idcard: "idcard", email: "email", bank: "bank", address: "generic", other: "xxx"
+};
+const RULE_LABEL = {
+  auto: "按列名自动", prob: "随机概率数（0~1）", xxx: "替换成 xxx",
+  company: "公司名→简称", phone: "手机号打码", person: "姓名打码",
+  idcard: "证件号打码", email: "邮箱打码", bank: "卡号打码", generic: "通用打码",
+  date_year: "日期→只留年份", date_month: "日期→只留年月", date_shift: "日期→整体平移",
+  keep: "不处理"
+};
+// auto 模式下各类型实际套用的规则，用于界面提示
+const AUTO_RULE_TEXT = {secret:"xxx", date:"只保留年份", money:"随机概率数", company:"简称", phone:"打码", person:"打码",
+  idcard:"打码", email:"打码", bank:"打码", address:"打码", other:"xxx"};
+
+let fileId = null;
+let columns = [];
+let filename = "";
+let sensitiveSheets = [];   // 名称敏感的工作表列表
+let wholeSheets = [];       // 用户确认要整表加密的工作表名
+
+const drop = document.getElementById("drop");
+const fileInput = document.getElementById("file");
+const errBox = document.getElementById("err");
+
+drop.addEventListener("click", () => fileInput.click());
+drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", e => {
+  e.preventDefault(); drop.classList.remove("over");
+  if (e.dataTransfer.files.length) uploadFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener("change", () => {
+  if (fileInput.files.length) uploadFile(fileInput.files[0]);
+});
+
+function setStep(n) {
+  [1,2,3].forEach(i => document.getElementById("st" + i).classList.toggle("on", i <= n));
+}
+
+function showError(msg) {
+  errBox.textContent = msg; errBox.style.display = "block";
+}
+
+async function uploadFile(f) {
+  errBox.style.display = "none";
+  document.getElementById("resultCard").classList.remove("show");
+  const fd = new FormData();
+  fd.append("file", f);
+  drop.querySelector("strong").textContent = "正在读取 " + f.name + " ...";
+  try {
+    const res = await fetch("/upload", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "上传失败");
+    fileId = data.file_id;
+    columns = data.columns;
+    filename = data.filename;
+    sensitiveSheets = data.sensitive_sheets || [];
+    wholeSheets = [];
+    renderFile(data);
+    renderColumns();
+    checkSecrets();
+    checkSheets();
+  } catch (e) {
+    showError("读取失败：" + e.message);
+  } finally {
+    drop.querySelector("strong").textContent = "点击选择或拖入文件";
+  }
+}
+
+function renderFile(data) {
+  const el = document.getElementById("fileInfo");
+  el.style.display = "flex";
+  const sheetNames = Object.keys(data.row_counts);
+  const totalRows = Object.values(data.row_counts).reduce((a,b)=>a+b,0);
+  el.innerHTML = `<span class="fname">${escapeHtml(data.filename)}</span>` +
+    `<span class="tag">${sheetNames.length} 个工作表</span><span class="tag">共 ${totalRows} 行</span>` +
+    `<span class="tag">${columns.length} 列</span>`;
+  document.getElementById("colsCard").style.display = "block";
+  setStep(2);
+}
+
+function renderColumns() {
+  const body = document.getElementById("colsBody");
+  body.innerHTML = "";
+  columns.forEach((c, i) => {
+    const tr = document.createElement("tr");
+    const autoHint = c.type === "other" ? "xxx" : AUTO_RULE_TEXT[c.type];
+    tr.innerHTML = `
+      <td><input type="checkbox" class="pick" data-i="${i}"></td>
+      <td class="col-name">${c.sheet && columns.filter(x=>x.sheet===c.sheet).length > 1 && sheetCount() > 1 ? `<span class="sheet-badge">${escapeHtml(c.sheet)}</span>` : ""}${escapeHtml(c.column)}</td>
+      <td class="samples">${escapeHtml(c.samples.join("，") || "—")}</td>
+      <td>
+        <select class="rule" data-i="${i}">
+          <option value="auto" class="rule-auto">按列名自动（${escapeHtml(TYPE_LABEL[c.type])} → ${escapeHtml(autoHint)}）</option>
+          ${Object.keys(RULE_LABEL).filter(k=>k!=="auto").map(k=>`<option value="${k}">${RULE_LABEL[k]}</option>`).join("")}
+          <option value="keep">不处理</option>
+        </select>
+      </td>`;
+    body.appendChild(tr);
+  });
+  bindChecks();
+}
+
+function sheetCount() {
+  return new Set(columns.map(c => c.sheet)).size;
+}
+
+function bindChecks() {
+  document.querySelectorAll(".pick").forEach(cb => cb.addEventListener("change", updateCheckAll));
+  document.getElementById("checkAll").addEventListener("change", function () {
+    document.querySelectorAll(".pick").forEach(cb => cb.checked = this.checked);
+  });
+  updateCheckAll();
+}
+function updateCheckAll() {
+  const all = [...document.querySelectorAll(".pick")];
+  document.getElementById("checkAll").checked = all.length && all.every(cb => cb.checked);
+}
+
+// 检测疑似密码/账号列，弹醒目警告条
+function checkSecrets() {
+  const alert = document.getElementById("secretAlert");
+  const secrets = columns.filter(c => c.type === "secret");
+  if (!secrets.length) { alert.style.display = "none"; return; }
+  document.getElementById("secretList").textContent =
+    secrets.map(c => (sheetCount() > 1 ? "【" + c.sheet + "】" : "") + c.column).join("、");
+  alert.style.display = "block";
+}
+
+document.getElementById("secretBtn").addEventListener("click", () => {
+  document.querySelectorAll(".pick").forEach(cb => {
+    const i = +cb.dataset.i;
+    if (columns[i].type === "secret") {
+      cb.checked = true;
+      document.querySelector(`select.rule[data-i="${i}"]`).value = "auto";
+      cb.closest("tr").style.background = "#fdecec";
+    }
+  });
+  updateCheckAll();
+  document.getElementById("secretAlert").scrollIntoView({ behavior: "smooth", block: "center" });
+});
+
+// 检测名称敏感的工作表（可能存放账号密码），弹醒目警告条，默认勾选加密
+function checkSheets() {
+  const alert = document.getElementById("sheetAlert");
+  if (!sensitiveSheets.length) {
+    alert.style.display = "none";
+    document.getElementById("wholeSheetCheck").checked = false;  // 无敏感表时不加密
+    return;
+  }
+  document.getElementById("sheetList").textContent =
+    sensitiveSheets.map(s => "【" + s.name + "】(" + s.nonempty_cells + " 个非空内容)").join("、");
+  document.getElementById("wholeSheetCheck").checked = true;  // 默认勾选加密
+  alert.style.display = "block";
+}
+
+document.getElementById("goBtn").addEventListener("click", async function () {
+  errBox.style.display = "none";
+  // 生成时实时读取敏感工作表勾选状态
+  wholeSheets = document.getElementById("wholeSheetCheck").checked
+    ? sensitiveSheets.map(s => s.name) : [];
+  const picked = [];
+  let pickedCount = 0;
+  document.querySelectorAll(".pick").forEach(cb => {
+    const i = +cb.dataset.i;
+    const rule = document.querySelector(`select.rule[data-i="${i}"]`).value;
+    // 关键：只有勾选的列才下发实际规则；未勾选一律 keep（不处理）
+    const active = cb.checked && rule !== "keep";
+    picked.push({ sheet: columns[i].sheet, column: columns[i].column, rule: active ? rule : "keep" });
+    if (active) pickedCount++;
+  });
+  if (pickedCount === 0 && wholeSheets.length === 0) {
+    showError("请至少勾选一列要脱敏的列，或确认加密敏感工作表；未勾选的内容会原样保留。"); return;
+  }
+
+  this.disabled = true;
+  this.innerHTML = `<span class="spinner"></span>正在本地处理...`;
+  try {
+    const res = await fetch("/process", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ file_id: fileId, filename, columns: picked, whole_sheets: wholeSheets })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "处理失败");
+    document.getElementById("resultMsg").textContent =
+      `✅ 脱敏完成，已处理 ${pickedCount} 列` + (wholeSheets.length ? `，加密 ${wholeSheets.length} 张工作表` : "");
+    document.getElementById("downloadBtn").href = data.download_url;
+    document.getElementById("downloadBtn").setAttribute("download", data.filename);
+    document.getElementById("resultCard").classList.add("show");
+    setStep(3);
+    document.getElementById("resultCard").scrollIntoView({ behavior: "smooth" });
+  } catch (e) {
+    showError(e.message);
+  } finally {
+    this.disabled = false;
+    this.textContent = "开始脱敏并生成文件";
+  }
+});
+
+document.getElementById("againBtn").addEventListener("click", () => {
+  fileId = null; columns = []; filename = ""; sensitiveSheets = []; wholeSheets = [];
+  fileInput.value = "";
+  document.getElementById("fileInfo").style.display = "none";
+  document.getElementById("colsCard").style.display = "none";
+  document.getElementById("secretAlert").style.display = "none";
+  document.getElementById("sheetAlert").style.display = "none";
+  document.getElementById("resultCard").classList.remove("show");
+  setStep(1);
+});
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+}
+</script>
+</body>
+</html>
